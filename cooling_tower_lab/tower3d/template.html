@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Interactive 3D cooling tower</title>
+<style>/*CSS*/</style></head>
+<body>
+<div class="wrap">
+  <div id="stage" aria-label="Interactive 3D cooling tower. Drag to rotate, scroll to zoom."></div>
+  <div id="labels"></div>
+  <div class="bar top">
+    <div class="grp" role="group" aria-label="View">
+      <button data-t="air" aria-pressed="true">Airflow</button>
+      <button data-t="water" aria-pressed="true">Water flow</button>
+      <button data-t="cut" aria-pressed="true">Cutaway</button>
+      <button data-t="xray" aria-pressed="false">See-through fill</button>
+      <button data-t="labels" aria-pressed="true">Temperatures</button>
+    </div>
+    <div class="grp" role="group" aria-label="Motion">
+      <button data-t="play" aria-pressed="true">Animate</button>
+      <button data-t="spin" aria-pressed="false">Auto-rotate</button>
+      <button id="reset">Reset view</button>
+    </div>
+  </div>
+  <div class="bar parts"><span>Inspect</span><div id="parts"></div></div>
+  <div id="legend"></div>
+  <div class="hint">Drag to rotate &middot; scroll to zoom &middot; right-drag to pan &middot; click a component</div>
+  <aside id="info" aria-live="polite"></aside>
+  <div id="tip"></div>
+  <div id="nodata">No live numbers for these inputs: the model can still be rotated and inspected. Change the inputs in the sidebar.</div>
+</div>
+<script>window.T3D=/*T3D_START*/null/*T3D_END*/;</script>
+<script>/*JS*/</script>
+</body></html>

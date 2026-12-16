@@ -1,0 +1,6 @@
+# Extras for the AI Inspection & Forecasting page (the rest of the site runs without them)
+-r requirements.txt          # already includes CPU-only torch
+fastapi>=0.110
+uvicorn>=0.29
+pillow>=10.0      # only to send real PNG/JPEG photos to the API
+httpx>=0.27       # only for the API tests

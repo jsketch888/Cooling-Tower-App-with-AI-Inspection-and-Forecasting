@@ -1,0 +1,9 @@
+{
+  "name": "tower3d",
+  "private": true,
+  "type": "module",
+  "description": "Interactive 3D cooling tower for the Design module. Build: npm install && npm run build",
+  "scripts": { "build": "node build.mjs .." },
+  "dependencies": { "three": "0.187.0" },
+  "devDependencies": { "esbuild": "^0.28.0" }
+}

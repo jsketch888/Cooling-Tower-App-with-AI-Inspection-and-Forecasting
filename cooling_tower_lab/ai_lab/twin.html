@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cooling tower AI twin</title>
+<style>
+  :root{--navy:#0B1F3A;--blue:#2B6CB0;--teal:#14B8A6;--line:#E2E8F0;--muted:#64748B}
+  html,body{margin:0;height:100%;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#F8FAFC;color:#0F172A}
+  #wrap{position:relative;height:100%;min-height:560px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:linear-gradient(#EAF1F8,#F8FAFC)}
+  #c{position:absolute;inset:0}
+  .card{position:absolute;background:rgba(255,255,255,.92);backdrop-filter:blur(6px);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 24px -18px rgba(11,31,58,.5)}
+  #kpi{left:12px;top:12px;padding:10px 12px;font-size:12px;min-width:220px}
+  #kpi h4,#panel h4{margin:0 0 6px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+  #kpi table{border-collapse:collapse}#kpi td{padding:1px 6px 1px 0}#kpi td.v{font-weight:700;color:var(--navy);text-align:right}
+  #kpi td.ci{color:var(--muted);font-size:11px}
+  #panel{right:12px;top:12px;width:250px;padding:12px;font-size:12.5px;line-height:1.45}
+  #panel .big{font:700 22px/1.1 Inter,sans-serif;color:var(--navy)}
+  #panel .row{display:flex;justify-content:space-between;border-top:1px dashed var(--line);padding:3px 0}
+  #panel .row b{color:var(--navy)}
+  #panel .act{margin-top:6px;padding:6px 8px;border-radius:8px;background:#FFF7ED;border:1px solid #FED7AA;color:#9A3412}
+  .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-weight:700;font-size:11px;letter-spacing:.04em}
+  .ok{background:#DCFCE7;color:#166534}.watch,.warning{background:#FEF3C7;color:#92400E}.critical,.alarm{background:#FEE2E2;color:#991B1B}.normal{background:#DCFCE7;color:#166534}
+  #time{left:12px;right:12px;bottom:12px;padding:8px 12px;display:flex;align-items:center;gap:10px;font-size:12px}
+  #time input[type=range]{flex:1}
+  #time button{border:1px solid var(--line);background:var(--navy);color:#fff;border-radius:8px;padding:4px 10px;font-weight:600;cursor:pointer}
+  #time label{white-space:nowrap}
+  .tag{position:absolute;transform:translate(-50%,-100%);pointer-events:none;padding:2px 7px;border-radius:8px;font:600 11px Inter,sans-serif;white-space:nowrap;border:1px solid var(--line);background:rgba(255,255,255,.9)}
+  #live{position:absolute;left:12px;top:auto;bottom:62px;font-size:11px;padding:3px 8px}
+  #msg{position:absolute;inset:0;display:none;place-items:center;color:var(--muted);font-size:14px;text-align:center;padding:30px}
+  #legend{right:12px;bottom:62px;padding:6px 10px;font-size:11px;display:flex;gap:8px;align-items:center}
+  #legend i{display:inline-block;width:120px;height:8px;border-radius:4px;background:linear-gradient(90deg,#2563EB,#14B8A6,#F59E0B,#DC2626)}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="c"></div>
+  <div id="tags"></div>
+  <div id="kpi" class="card"></div>
+  <div id="panel" class="card"></div>
+  <div id="legend" class="card"><span id="lgLo"></span><i></i><span id="lgHi"></span><span style="color:#64748B">water / air temperature</span></div>
+  <div id="live" class="card"></div>
+  <div id="time" class="card">
+    <button id="play">Play</button>
+    <label id="hourLbl">+1 h</label>
+    <input id="hour" type="range" min="1" max="12" step="1" value="1">
+    <label><input id="showWater" type="checkbox" checked> water</label>
+    <label><input id="showAir" type="checkbox" checked> air</label>
+  </div>
+  <div id="msg"></div>
+</div>
+<script>
+  window.AI_STATE = /*AI_STATE*/null/*AI_STATE_END*/;
+  window.API = /*AI_API*/""/*AI_API_END*/;
+</script>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+            "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+let S = window.AI_STATE;
+const API = (window.API || "").replace(/\/$/, "");
+const $ = (id) => document.getElementById(id);
+const wrap = $("wrap"), host = $("c");
+const NAMES = {fan: "Fan", fill: "Fill", drift: "Drift eliminator", basin: "Basin"};
+
+// ------------------------------------------------------------------ scene
+const renderer = new THREE.WebGLRenderer({antialias: true, alpha: true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+host.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 300);
+camera.position.set(22, 15, 24);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 5.5, 0); controls.enableDamping = true; controls.minDistance = 8; controls.maxDistance = 70;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8fa3b8, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(12, 25, 10); scene.add(sun);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshStandardMaterial({color: 0xdfe6ee}));
+ground.rotation.x = -Math.PI / 2; ground.position.y = -0.01; scene.add(ground);
+
+const comps = {fan: [], fill: [], drift: [], basin: []};
+const pickables = [];
+function part(geo, color, comp, opts = {}) {
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color, roughness: .7, metalness: .1, ...opts}));
+  if (comp) { m.userData.comp = comp; comps[comp].push(m); pickables.push(m); m.userData.base = new THREE.Color(color); }
+  scene.add(m); return m;
+}
+const W = 10;                                    // fill plan size [m] (schematic)
+// basin
+part(new THREE.BoxGeometry(W + 2, 0.25, W + 2), 0x94a3b8, "basin").position.set(0, 0.12, 0);
+for (const [x, z, w, d] of [[0, (W + 2) / 2, W + 2, .3], [0, -(W + 2) / 2, W + 2, .3], [(W + 2) / 2, 0, .3, W + 2], [-(W + 2) / 2, 0, .3, W + 2]])
+  part(new THREE.BoxGeometry(w, 1.3, d), 0x94a3b8, "basin").position.set(x, 0.65, z);
+const water = part(new THREE.BoxGeometry(W + 1.6, 0.1, W + 1.6), 0x2563eb, "basin", {transparent: true, opacity: .75});
+water.position.y = 1.0;
+// casing: back and side panels translucent, front open (cutaway)
+const casingMat = new THREE.MeshStandardMaterial({color: 0xcbd5e1, transparent: true, opacity: .22, side: THREE.DoubleSide});
+for (const [x, z, ry] of [[0, -W / 2, 0], [W / 2, 0, Math.PI / 2], [-W / 2, 0, Math.PI / 2]]) {
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(W, 5.8), casingMat); p.position.set(x, 6.1, z); p.rotation.y = ry; scene.add(p);
+}
+const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W, 7.8, W)), new THREE.LineBasicMaterial({color: 0x64748b}));
+frame.position.y = 5.1; scene.add(frame);
+// louvers (air inlet)
+for (let i = 0; i < 4; i++) for (const s of [-1, 1]) {
+  const l = new THREE.Mesh(new THREE.BoxGeometry(.08, .1, W), new THREE.MeshStandardMaterial({color: 0x64748b}));
+  l.position.set(s * W / 2, 1.6 + i * .45, 0); l.rotation.z = s * .5; scene.add(l);
+}
+// fill: stacked corrugated sheets
+const fillGroup = [];
+for (let i = 0; i < 18; i++) {
+  const m = part(new THREE.BoxGeometry(W - .3, 1.8, .07), i % 2 ? 0xf59e0b : 0xd97706, "fill");
+  m.position.set(0, 4.5, -W / 2 + .4 + i * (W - .8) / 17); fillGroup.push(m);
+}
+// spray header
+for (let i = 0; i < 5; i++) {
+  const p = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, W - .4, 10), new THREE.MeshStandardMaterial({color: 0x475569}));
+  p.rotation.x = Math.PI / 2; p.position.set(-W / 2 + 1 + i * (W - 2) / 4, 6.0, 0); scene.add(p);
+}
+// drift eliminator: chevron blades
+for (let i = 0; i < 26; i++) {
+  const b = part(new THREE.BoxGeometry(.06, .45, W - .3), 0xe2e8f0, "drift");
+  b.position.set(-W / 2 + .3 + i * (W - .6) / 25, 6.8, 0); b.rotation.z = (i % 2 ? .45 : -.45);
+}
+// fan deck, stack and fan
+part(new THREE.BoxGeometry(W, .2, W), 0x94a3b8, null).position.y = 9.0;
+const stack = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.0, 2.4, 40, 1, true),
+  new THREE.MeshStandardMaterial({color: 0x94a3b8, side: THREE.DoubleSide, transparent: true, opacity: .55}));
+stack.position.y = 10.3; scene.add(stack);
+const fan = new THREE.Group(); fan.position.y = 9.7; scene.add(fan);
+const hub = part(new THREE.CylinderGeometry(.45, .45, .5, 20), 0x334155, "fan"); scene.remove(hub); fan.add(hub);
+const blades = [];
+for (let i = 0; i < 6; i++) {
+  const b = part(new THREE.BoxGeometry(2.6, .06, .55), 0x475569, "fan"); scene.remove(b);
+  const g = new THREE.Group(); b.position.x = 1.6; b.rotation.x = .25; g.add(b); g.rotation.y = i * Math.PI / 3; fan.add(g); blades.push(b);
+}
+const motor = part(new THREE.BoxGeometry(.9, .7, .9), 0x1e293b, "fan"); motor.position.set(0, 9.35, 0);
+
+// ------------------------------------------------------------------ particles
+const NW = 900, NA = 520;
+function cloud(n, size) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  const p = new THREE.Points(g, new THREE.PointsMaterial({size, vertexColors: true, transparent: true, opacity: .9, depthWrite: false}));
+  scene.add(p); return p;
+}
+const wPts = cloud(NW, .3), aPts = cloud(NA, .34);
+aPts.material.opacity = .55;
+const wSeed = Array.from({length: NW}, () => [Math.random() * (W - 1) - (W - 1) / 2, Math.random() * (W - 1) - (W - 1) / 2, Math.random()]);
+const aSeed = Array.from({length: NA}, () => [Math.random() < .5 ? -1 : 1, Math.random() * (W - 1) - (W - 1) / 2, Math.random(), Math.random() * 2.6, Math.random() * Math.PI * 2]);
+
+// ------------------------------------------------------------------ helpers
+let hour = 1, tLo = 10, tHi = 45;
+const stops = [[0, [37, 99, 235]], [.35, [20, 184, 166]], [.7, [245, 158, 11]], [1, [220, 38, 38]]];
+function tcol(T, out) {
+  let x = Math.min(Math.max((T - tLo) / Math.max(tHi - tLo, 1), 0), 1);
+  for (let i = 1; i < stops.length; i++) if (x <= stops[i][0]) {
+    const [a, ca] = stops[i - 1], [b, cb] = stops[i], f = (x - a) / (b - a);
+    out[0] = (ca[0] + f * (cb[0] - ca[0])) / 255; out[1] = (ca[1] + f * (cb[1] - ca[1])) / 255; out[2] = (ca[2] + f * (cb[2] - ca[2])) / 255; return out;
+  }
+  return out;
+}
+const f1 = (v, d = 1) => (v == null || isNaN(v)) ? "-" : Number(v).toFixed(d);
+const at = (k) => S.forecast[k].mean[hour - 1];
+const ci = (k) => [S.forecast[k].lo[hour - 1], S.forecast[k].hi[hour - 1]];
+const cond = (k) => S.conditions[k][hour - 1];
+const statusCol = {ok: null, watch: new THREE.Color(0xf59e0b), critical: new THREE.Color(0xdc2626)};
+
+// ------------------------------------------------------------------ UI
+let selected = "fill";
+function renderKPI() {
+  const a = S.anomaly;
+  $("kpi").innerHTML = `<h4>AI forecast &middot; +${hour} h</h4><table>
+   <tr><td>Cold water</td><td class="v">${f1(at("Tout"))} &deg;C</td><td class="ci">95% ${f1(ci("Tout")[0])} to ${f1(ci("Tout")[1])}</td></tr>
+   <tr><td>Effectiveness</td><td class="v">${f1(100 * at("effectiveness"), 0)} %</td><td class="ci">${f1(100 * ci("effectiveness")[0], 0)} to ${f1(100 * ci("effectiveness")[1], 0)}</td></tr>
+   <tr><td>Approach</td><td class="v">${f1(at("approach"))} K</td><td class="ci">${f1(ci("approach")[0])} to ${f1(ci("approach")[1])}</td></tr>
+   <tr><td>Heat rejection</td><td class="v">${f1(at("Q_reject"))} MW</td><td class="ci">${f1(ci("Q_reject")[0])} to ${f1(ci("Q_reject")[1])}</td></tr>
+   <tr><td>Energy</td><td class="v">${f1(at("energy"), 0)} kW</td><td class="ci">${f1(ci("energy")[0], 0)} to ${f1(ci("energy")[1], 0)}</td></tr>
+   <tr><td>Degradation</td><td class="v">${f1(100 * at("degradation"), 0)} %</td><td></td></tr>
+   </table><div style="margin-top:6px">Anomaly <span class="badge ${a.level}">${a.level} ${f1(a.score, 2)}</span></div>`;
+}
+function renderPanel() {
+  const c = S.components[selected], Thot = cond("Thot"), Tout = at("Tout"), Tdb = cond("Tdb"), Twb = cond("Twb");
+  const Tair = Math.min(Thot, (Thot + Tout) / 2 + 1);       // indicative exit-air temperature (near saturated)
+  let rows = "";
+  const r = (k, v) => rows += `<div class="row"><span>${k}</span><b>${v}</b></div>`;
+  if (selected === "fan") {
+    r("Fan speed", f1(100 * cond("fan_speed"), 0) + " %"); r("Energy (+" + hour + " h)", f1(at("energy"), 0) + " kW");
+    r("Vibration now", f1(S.now.vibration, 1) + " mm/s"); r("Air in &rarr; out", `${f1(Tdb)} &rarr; ~${f1(Tair)} &deg;C`);
+  } else if (selected === "fill") {
+    r("Water in &rarr; out", `${f1(Thot)} &rarr; ${f1(Tout)} &deg;C`); r("Temperature change", `&minus;${f1(Thot - Tout)} K`);
+    r("Air in &rarr; out", `${f1(Tdb)} &rarr; ~${f1(Tair)} &deg;C`); r("Fill pressure drop now", f1(S.now.dP_fill, 0) + " Pa");
+  } else if (selected === "drift") {
+    r("Air through", `~${f1(Tair)} &deg;C, saturated`); r("Water loss now (evap + drift)", f1(S.now.m_evap, 2) + " kg/s");
+    r("Defect cells seen", c.defects);
+  } else {
+    r("Cold water (+" + hour + " h)", `${f1(Tout)} &deg;C`); r("95% interval", `${f1(ci("Tout")[0])} to ${f1(ci("Tout")[1])} &deg;C`);
+    r("Wet bulb / approach", `${f1(Twb)} &deg;C / ${f1(at("approach"))} K`); r("Water flow", f1(cond("L"), 0) + " kg/s");
+  }
+  $("panel").innerHTML = `<h4>Component &middot; click the tower</h4>
+   <div class="big">${NAMES[selected]}</div>
+   <div style="margin:4px 0 6px">Health <b>${f1(100 * c.health, 0)} %</b> <span class="badge ${c.status}">${c.status}</span></div>
+   ${rows}<div class="row"><span>Wear rate</span><b>${f1(100 * c.rate_per_day, 2)} %/day</b></div>
+   <div class="row"><span>Remaining useful life</span><b>${c.rul_days >= 365 ? "&gt; 1 year" : f1(c.rul_days, 0) + " days"}</b></div>
+   ${c.action ? `<div class="act">${c.action}</div>` : ""}`;
+}
+function applyStatus() {
+  for (const k of Object.keys(comps)) {
+    const st = S.components[k].status, col = statusCol[st];
+    for (const m of comps[k]) {
+      m.material.emissive = col ? col.clone() : new THREE.Color(0);
+      m.material.emissiveIntensity = col ? .45 : 0;
+      if (k === selected) { m.material.emissive = new THREE.Color(0x14b8a6); m.material.emissiveIntensity = .35; }
+    }
+  }
+  // lost blades (visual cue of fan health)
+  const lost = Math.round((1 - S.components.fan.health) * 3.2);
+  blades.forEach((b, i) => b.scale.x = i < lost ? .35 : 1);
+}
+function apply(state) {
+  if (!state || !state.forecast) return;
+  S = state;
+  const all = [...S.conditions.Twb, ...S.conditions.Thot, ...S.conditions.Tdb];
+  tLo = Math.floor(Math.min(...all) - 1); tHi = Math.ceil(Math.max(...all) + 1);
+  $("lgLo").textContent = tLo + " °C"; $("lgHi").textContent = tHi + " °C";
+  renderKPI(); renderPanel(); applyStatus();
+  try { window.parent.postMessage({type: "ct-ai-state", state: S}, "*"); } catch (e) {}
+}
+
+// tags over the components
+const tagAnchors = {fan: new THREE.Vector3(0, 11.8, 0), drift: new THREE.Vector3(W / 2 + .3, 6.9, W / 2), fill: new THREE.Vector3(W / 2 + .3, 4.6, W / 2), basin: new THREE.Vector3(W / 2 + 1, 1.3, W / 2 + 1)};
+const tagEls = {};
+for (const k of Object.keys(tagAnchors)) { const d = document.createElement("div"); d.className = "tag"; $("tags").appendChild(d); tagEls[k] = d; }
+function placeTags() {
+  const r = wrap.getBoundingClientRect();
+  for (const [k, v] of Object.entries(tagAnchors)) {
+    const p = v.clone().project(camera), el = tagEls[k], c = S.components[k];
+    el.style.left = ((p.x + 1) / 2 * r.width) + "px"; el.style.top = ((1 - p.y) / 2 * r.height) + "px";
+    el.innerHTML = `${NAMES[k]} <span class="badge ${c.status}">${f1(100 * c.health, 0)}%</span>`;
+  }
+}
+
+// picking (click without drag)
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let down = null;
+renderer.domElement.addEventListener("pointerdown", (e) => down = [e.clientX, e.clientY]);
+renderer.domElement.addEventListener("pointerup", (e) => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  ptr.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  const hit = ray.intersectObjects(pickables, false)[0];
+  if (hit) { selected = hit.object.userData.comp; renderPanel(); applyStatus(); }
+});
+
+// time controls
+let playing = false, lastStep = 0;
+$("hour").addEventListener("input", (e) => { hour = +e.target.value; $("hourLbl").textContent = "+" + hour + " h"; renderKPI(); renderPanel(); });
+$("play").addEventListener("click", () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; });
+
+// live sync with the FastAPI service
+let rev = -1;
+async function poll() {
+  if (!API) { $("live").textContent = "Static snapshot (start the FastAPI service for live sync)"; return; }
+  try {
+    const r = await fetch(API + "/tower-state", {cache: "no-store"});
+    const s = await r.json();
+    $("live").innerHTML = `<span class="badge ok">live</span> ${API} &middot; rev ${s.rev}${s.live_hour != null ? " &middot; hour " + s.live_hour : ""}`;
+    if (s.rev !== rev) { rev = s.rev; apply(s); }
+  } catch (e) { $("live").innerHTML = `<span class="badge watch">offline</span> cannot reach ${API}`; }
+}
+window.addEventListener("message", (e) => { if (e.data && e.data.type === "ct-ai-state-push") apply(e.data.state); });
+
+// ------------------------------------------------------------------ loop
+const clock = new THREE.Clock(), tmp = [0, 0, 0];
+function resize() { const r = wrap.getBoundingClientRect(); renderer.setSize(r.width, r.height); camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); }
+window.addEventListener("resize", resize);
+function frameLoop() {
+  const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime;
+  if (playing && t - lastStep > 1.2) { lastStep = t; hour = hour % 12 + 1; $("hour").value = hour; $("hourLbl").textContent = "+" + hour + " h"; renderKPI(); renderPanel(); }
+  const fs = cond("fan_speed"), fh = S.components.fan.health;
+  fan.rotation.y += dt * 9 * fs * (.55 + .45 * fh);
+  const Thot = cond("Thot"), Tout = at("Tout"), Tdb = cond("Tdb"), Tair = Math.min(Thot, (Thot + Tout) / 2 + 1);
+  // water: falls from the spray header through the fill into the basin
+  const wp = wPts.geometry.attributes.position.array, wc = wPts.geometry.attributes.color.array;
+  const wFlow = cond("L") / 225;
+  for (let i = 0; i < NW; i++) {
+    const s = wSeed[i]; s[2] = (s[2] + dt * .22 * wFlow) % 1;
+    const y = 6.0 - s[2] * 5.0;
+    wp[3 * i] = s[0]; wp[3 * i + 1] = y; wp[3 * i + 2] = s[1];
+    const T = y > 5.4 ? Thot : (y < 3.6 ? Tout : Tout + (Thot - Tout) * (y - 3.6) / 1.8);
+    tcol(T, tmp); wc[3 * i] = tmp[0]; wc[3 * i + 1] = tmp[1]; wc[3 * i + 2] = tmp[2];
+  }
+  wPts.geometry.attributes.position.needsUpdate = wPts.geometry.attributes.color.needsUpdate = true;
+  // air: in through the louvers, up through fill and eliminator, out of the stack
+  const ap = aPts.geometry.attributes.position.array, ac = aPts.geometry.attributes.color.array;
+  const aSpeed = .12 * fs * (.55 + .45 * fh);
+  for (let i = 0; i < NA; i++) {
+    const s = aSeed[i]; s[2] = (s[2] + dt * aSpeed) % 1;
+    let x, y, z, T;
+    const u = s[2];
+    if (u < .25) { const f = u / .25; x = s[0] * (W / 2 + 1.5 - f * (W / 2 - 1)); y = 1.6 + s[3] * .5; z = s[1]; T = Tdb; }
+    else if (u < .8) { const f = (u - .25) / .55; x = s[0] * 3.2 * (1 - .4 * f); y = 2.9 + f * 6.2; z = s[1] * (1 - .35 * f); T = y < 3.6 ? Tdb : (y > 5.4 ? Tair : Tdb + (Tair - Tdb) * (y - 3.6) / 1.8); }
+    else { const f = (u - .8) / .2, rr = 2.6 * Math.sqrt(Math.abs(s[1]) / (W / 2)); x = rr * Math.cos(s[4]); z = rr * Math.sin(s[4]); y = 9.1 + f * 4.5; T = Tair; }
+    ap[3 * i] = x; ap[3 * i + 1] = y; ap[3 * i + 2] = z;
+    tcol(T, tmp); ac[3 * i] = .55 + .45 * tmp[0]; ac[3 * i + 1] = .55 + .45 * tmp[1]; ac[3 * i + 2] = .55 + .45 * tmp[2];
+  }
+  aPts.geometry.attributes.position.needsUpdate = aPts.geometry.attributes.color.needsUpdate = true;
+  wPts.visible = $("showWater").checked; aPts.visible = $("showAir").checked;
+  tcol(Tout, tmp); water.material.color.setRGB(tmp[0] * .35, tmp[1] * .35, tmp[2] * .55);
+  // pulse critical components
+  for (const k of Object.keys(comps)) if (S.components[k].status === "critical" && k !== selected)
+    for (const m of comps[k]) m.material.emissiveIntensity = .25 + .3 * (1 + Math.sin(t * 5)) / 2;
+  controls.update(); renderer.render(scene, camera); placeTags();
+  requestAnimationFrame(frameLoop);
+}
+if (!S) { $("msg").style.display = "grid"; $("msg").textContent = "No prediction yet."; }
+else { resize(); apply(S); poll(); setInterval(poll, 2000); frameLoop(); }
+window.__twin = {apply, get state() { return S; }, renderer};
+</script>
+<script>
+  setTimeout(() => { if (!window.__twin) { const m = document.getElementById("msg"); m.style.display = "grid";
+    m.textContent = "The 3D view needs the Three.js library from cdn.jsdelivr.net. Check the internet connection."; } }, 6000);
+</script>
+</body>
+</html>

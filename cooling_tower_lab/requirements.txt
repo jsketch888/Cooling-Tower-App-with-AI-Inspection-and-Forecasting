@@ -1,0 +1,9 @@
+# Streamlit Community Cloud installs only this file.
+# The CPU-only PyTorch index keeps the install small (the default torch wheel pulls ~2 GB of CUDA libraries).
+--extra-index-url https://download.pytorch.org/whl/cpu
+streamlit>=1.40
+plotly>=5.18
+numpy>=1.26
+scipy>=1.11
+pandas>=2.0
+torch>=2.2        # AI Inspection & Forecasting page (uses the trained models in ai_lab/checkpoints)

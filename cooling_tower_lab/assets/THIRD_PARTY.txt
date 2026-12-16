@@ -1,0 +1,6 @@
+The anatomy and hero pages were built with the "anatomy" isometric figure kit (MIT License, Copyright (c) 2026 Ryan);
+its stylesheet is embedded in assets/anatomy.html and assets/hero.html.
+The hero layout (eyebrow badge, headline with a serif accent, supporting text, two actions and three headline figures) follows
+the structure of "Agent Wave", a free design on MotionSites (https://motionsites.ai/?prompt=agent-wave), restyled for this application.
+
+assets/tower3d.html bundles three.js r187 (MIT License, Copyright (c) 2010-2026 three.js authors), https://threejs.org
